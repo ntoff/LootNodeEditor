@@ -229,11 +229,42 @@ class JsonTreeViewer(QMainWindow):
 
         menu.addSeparator()
 
+        # Add Expand All and Collapse All options
+        expand_all_action = QAction("Expand All", menu)
+        expand_all_action.triggered.connect(lambda: self._expand_all_items(self.tree_widget.invisibleRootItem()))
+        menu.addAction(expand_all_action)
+
+        collapse_all_action = QAction("Collapse All", menu)
+        collapse_all_action.triggered.connect(lambda: self._collapse_all_items(self.tree_widget.invisibleRootItem()))
+        menu.addAction(collapse_all_action)
+
+        menu.addSeparator()
+
         delete_action = QAction("Delete", menu)
         delete_action.triggered.connect(lambda: self._delete_item(item))
         menu.addAction(delete_action)
 
         menu.exec_(self.tree_widget.viewport().mapToGlobal(pos))
+
+    def _expand_all_items(self, item):
+        """Recursively expand all items"""
+        if item is None:
+            return
+
+        for i in range(item.childCount()):
+            child = item.child(i)
+            child.setExpanded(True)
+            self._expand_all_items(child)
+
+    def _collapse_all_items(self, item):
+        """Recursively collapse all items"""
+        if item is None:
+            return
+
+        for i in range(item.childCount()):
+            child = item.child(i)
+            child.setExpanded(False)
+            self._collapse_all_items(child)
 
     def _add_child_item(self, parent_item):
         """Add a new child item to the selected parent item"""
