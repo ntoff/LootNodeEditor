@@ -7,7 +7,23 @@ from PyQt5.QtWidgets import (QApplication, QMainWindow, QTreeWidget, QTreeWidget
 from PyQt5.QtGui import QFont, QFontMetrics
 from PyQt5.QtCore import Qt, QSize
 
+class CompleterDelegate(QStyledItemDelegate):
+    """Delegate for customizing completer popup size"""
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        text = index.data(Qt.DisplayRole)
+        font_metrics = QFontMetrics(option.font)
+        width = font_metrics.boundingRect(text).width()
+        return QSize(width, size.height())
+
 class JsonTreeViewer(QMainWindow):
+    # Constants
+    NAME_COLUMN = 0
+    ACTION_COLUMN = 1
+    RARITIES = ["Abundant", "Common", "Uncommon", "Rare", "VeryRare", "ExtremelyRare"]
+    DEFAULT_COLUMN_WIDTHS = [400, 200]
+    DEFAULT_FILE_FILTER = "JSON Files (*.json);;All Files (*)"
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Node Tree Editor")
@@ -19,16 +35,17 @@ class JsonTreeViewer(QMainWindow):
         self._load_settings()
         self._apply_stylesheet()
 
+    def _show_error_message(self, title, message):
+        """Helper method for consistent error display"""
+        print(f"{title}: {message}")
+        QMessageBox.critical(self, title, message)
+
     def _initialize_ui(self):
         """Initialize UI components"""
         self.tree_widget = QTreeWidget()
         self.tree_widget.setHeaderLabels(["Item", "Post Spawn Action"])
         self.tree_widget.setColumnCount(2)
-        self.tree_widget.setColumnWidth(0, 400)
-        self.tree_widget.setColumnWidth(1, 200)
         self.tree_widget.setHeaderHidden(False)
-
-        # Enable alternating row colors
         self.tree_widget.setAlternatingRowColors(True)
 
         self.tree_widget.itemDoubleClicked.connect(self._on_item_double_clicked)
@@ -50,11 +67,8 @@ class JsonTreeViewer(QMainWindow):
                 with open("style.css", 'r') as f:
                     self.setStyleSheet(f.read())
         except Exception as e:
-            print(f"Error applying stylesheet: {e}")
-            # Use system defaults if anything goes wrong
-            self.setStyleSheet("")
+            self._show_error_message("Stylesheet Error", f"Error applying stylesheet: {e}")
 
-    # Rest of your existing methods remain unchanged...
     def _load_settings(self):
         """Load settings from settings.json"""
         try:
@@ -72,10 +86,13 @@ class JsonTreeViewer(QMainWindow):
                     for i, width in enumerate(settings['column_widths']):
                         if i < self.tree_widget.columnCount():
                             self.tree_widget.setColumnWidth(i, width)
+                else:
+                    # Set default widths if not saved
+                    for i, width in enumerate(self.DEFAULT_COLUMN_WIDTHS):
+                        self.tree_widget.setColumnWidth(i, width)
 
         except Exception as e:
-            print(f"Error loading settings: {e}")
-            QMessageBox.warning(self, "Settings Error", f"Failed to load settings: {e}")
+            self._show_error_message("Settings Error", f"Failed to load settings: {e}")
 
     def _save_settings(self):
         """Save settings to settings.json"""
@@ -89,13 +106,12 @@ class JsonTreeViewer(QMainWindow):
             with open("settings.json", 'w', newline='') as f:
                 json.dump(settings, f, indent=4)
         except Exception as e:
-            print(f"Error saving settings: {e}")
-            QMessageBox.warning(self, "Settings Error", f"Failed to save settings: {e}")
+            self._show_error_message("Settings Error", f"Failed to save settings: {e}")
 
     def _load_json_file(self):
         """Load JSON file into the tree widget"""
         file_path, _ = QFileDialog.getOpenFileName(
-            self, "Open JSON File", self.last_folder, "JSON Files (*.json);;All Files (*)"
+            self, "Open JSON File", self.last_folder, self.DEFAULT_FILE_FILTER
         )
 
         if not file_path:
@@ -108,16 +124,17 @@ class JsonTreeViewer(QMainWindow):
             self.tree_widget.clear()
             self._populate_tree(data)
             self.current_file = file_path
+            self.setWindowTitle(f"Node Tree Editor - {file_path}")
             self.last_folder = os.path.dirname(file_path)
 
         except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to load JSON file: {e}")
+            self._show_error_message("File Load Error", f"Failed to load JSON file: {e}")
 
     def _save_json_file(self):
         """Save current JSON data to file"""
         if not self.current_file:
             file_path, _ = QFileDialog.getSaveFileName(
-                self, "Save JSON File", self.last_folder, "JSON Files (*.json);;All Files (*)"
+                self, "Save JSON File", self.last_folder, self.DEFAULT_FILE_FILTER
             )
             if not file_path:
                 return
@@ -128,14 +145,13 @@ class JsonTreeViewer(QMainWindow):
             data = self._collect_tree_data()
             with open(file_path, 'w', newline='') as f:
                 json.dump(data, f, indent=4)
-                f.write('\r\n')
 
             self.current_file = file_path
             self.last_folder = os.path.dirname(file_path)
             QMessageBox.information(self, "Success", "JSON file saved successfully.")
 
         except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to save JSON file: {e}")
+            self._show_error_message("File Save Error", f"Failed to save JSON file: {e}")
 
     def _populate_tree(self, data, parent=None):
         """Populate tree widget with data recursively"""
@@ -146,14 +162,14 @@ class JsonTreeViewer(QMainWindow):
             name = data.get("Name", "Root")
             rarity = data.get("Rarity", "")
             actions = data.get("PostSpawnActions", [])
-            post_spawn_action = "\r\n".join(actions) if isinstance(actions, list) else ""
+            post_spawn_action = "\n".join(actions) if isinstance(actions, list) else ""
             display_action = post_spawn_action.replace('\r\n', '\n')
 
             display_text = f"{name} ({rarity})" if rarity else name
             item = QTreeWidgetItem(parent)
-            item.setText(0, display_text)
-            item.setText(1, display_action)
-            item.setData(0, Qt.UserRole, data)
+            item.setText(self.NAME_COLUMN, display_text)
+            item.setText(self.ACTION_COLUMN, display_action)
+            item.setData(self.NAME_COLUMN, Qt.UserRole, data)
 
             if "Children" in data:
                 for child in data["Children"]:
@@ -170,17 +186,14 @@ class JsonTreeViewer(QMainWindow):
 
     def _collect_item_data(self, item):
         """Collect data from a single item and its children"""
-        if not item:
-            return []
-
         data = []
 
         for i in range(item.childCount()):
             child = item.child(i)
-            text = child.text(0)
+            text = child.text(self.NAME_COLUMN)
             name = text.split(' (')[0]
             rarity = text.split(' (')[1].rstrip(')') if ' (' in text else ""
-            post_spawn_action = child.text(1)
+            post_spawn_action = child.text(self.ACTION_COLUMN)
 
             if post_spawn_action.strip():
                 if "\n" in post_spawn_action:
@@ -220,16 +233,13 @@ class JsonTreeViewer(QMainWindow):
         menu.addSeparator()
 
         rarity_menu = menu.addMenu("Rarity")
-        rarities = ["Abundant", "Common", "Uncommon", "Rare", "VeryRare", "ExtremelyRare"]
-
-        for rarity in rarities:
+        for rarity in self.RARITIES:
             action = QAction(rarity, rarity_menu)
             action.triggered.connect(lambda checked, r=rarity: self._change_rarity(item, r))
             rarity_menu.addAction(action)
 
         menu.addSeparator()
 
-        # Add Expand All and Collapse All options
         expand_all_action = QAction("Expand All", menu)
         expand_all_action.triggered.connect(lambda: self._expand_all_items(self.tree_widget.invisibleRootItem()))
         menu.addAction(expand_all_action)
@@ -266,6 +276,17 @@ class JsonTreeViewer(QMainWindow):
             child.setExpanded(False)
             self._collapse_all_items(child)
 
+    def _load_parameters(self):
+        """Load parameters from parameters.json"""
+        parameters = []
+        try:
+            with open("parameters.json", 'r') as f:
+                data = json.load(f)
+                parameters = [param["Id"] for param in data.get("Parameters", [])]
+        except Exception as e:
+            self._show_error_message("Parameters Error", f"Error loading parameters: {e}")
+        return parameters
+
     def _add_child_item(self, parent_item):
         """Add a new child item to the selected parent item"""
         dialog = QDialog(self)
@@ -273,13 +294,7 @@ class JsonTreeViewer(QMainWindow):
         layout = QFormLayout(dialog)
 
         # Load parameters from parameters.json
-        parameters = []
-        try:
-            with open("parameters.json", 'r') as f:
-                data = json.load(f)
-                parameters = [param["Id"] for param in data.get("Parameters", [])]
-        except Exception as e:
-            print(f"Error loading parameters: {e}")
+        parameters = self._load_parameters()
 
         # Name field with autocomplete
         name_edit = QLineEdit(dialog)
@@ -295,14 +310,6 @@ class JsonTreeViewer(QMainWindow):
         name_popup.setMinimumWidth(300)
         name_completer.setPopup(name_popup)
 
-        class CompleterDelegate(QStyledItemDelegate):
-            def sizeHint(self, option, index):
-                size = super().sizeHint(option, index)
-                text = index.data(Qt.DisplayRole)
-                font_metrics = QFontMetrics(option.font)
-                width = font_metrics.boundingRect(text).width()
-                return QSize(width, size.height())
-
         delegate = CompleterDelegate()
         name_popup.setItemDelegate(delegate)
 
@@ -311,8 +318,7 @@ class JsonTreeViewer(QMainWindow):
         # Rarity field with autocomplete
         rarity_edit = QLineEdit(dialog)
         rarity_edit.setPlaceholderText("Enter rarity...")
-        rarities = ["Abundant", "Common", "Uncommon", "Rare", "VeryRare", "ExtremelyRare"]
-        rarity_completer = QCompleter(rarities)
+        rarity_completer = QCompleter(self.RARITIES)
         rarity_completer.setCaseSensitivity(Qt.CaseInsensitive)
         rarity_completer.setCompletionMode(QCompleter.UnfilteredPopupCompletion)
         rarity_edit.setCompleter(rarity_completer)
@@ -351,9 +357,9 @@ class JsonTreeViewer(QMainWindow):
             # Add to tree
             display_text = f"{name} ({rarity})" if rarity else name
             child_item = QTreeWidgetItem(parent_item)
-            child_item.setText(0, display_text)
-            child_item.setText(1, "")  # Empty Post Spawn Action by default
-            child_item.setData(0, Qt.UserRole, child_data)
+            child_item.setText(self.NAME_COLUMN, display_text)
+            child_item.setText(self.ACTION_COLUMN, "")  # Empty Post Spawn Action by default
+            child_item.setData(self.NAME_COLUMN, Qt.UserRole, child_data)
 
             # Expand the parent to show the new child
             parent_item.setExpanded(True)
@@ -368,22 +374,22 @@ class JsonTreeViewer(QMainWindow):
 
     def _change_rarity(self, item, rarity):
         """Change the rarity of the selected item"""
-        name = item.text(0).split(' (')[0]
-        item.setText(0, f"{name} ({rarity})")
+        name = item.text(self.NAME_COLUMN).split(' (')[0]
+        item.setText(self.NAME_COLUMN, f"{name} ({rarity})")
 
-        data = item.data(0, Qt.UserRole)
+        data = item.data(self.NAME_COLUMN, Qt.UserRole)
         if data:
             data["Rarity"] = rarity
-            item.setData(0, Qt.UserRole, data)
+            item.setData(self.NAME_COLUMN, Qt.UserRole, data)
 
     def _on_item_double_clicked(self, item, column):
         """Handle double click on items"""
-        if column == 0:  # Only name column is clickable
-            data = item.data(0, Qt.UserRole)
+        if column == self.NAME_COLUMN:  # Only name column is clickable
+            data = item.data(self.NAME_COLUMN, Qt.UserRole)
             if data:
                 item.setExpanded(not item.isExpanded())
-        elif column == 1:  # Post spawn action column
-            current_action = item.text(1)
+        elif column == self.ACTION_COLUMN:  # Post spawn action column
+            current_action = item.text(self.ACTION_COLUMN)
             text, ok = QInputDialog.getText(
                 self,
                 "Edit Post Spawn Action",
@@ -392,12 +398,12 @@ class JsonTreeViewer(QMainWindow):
             )
 
             if ok and text:
-                item.setText(1, text)
+                item.setText(self.ACTION_COLUMN, text)
 
-                data = item.data(0, Qt.UserRole)
+                data = item.data(self.NAME_COLUMN, Qt.UserRole)
                 if data:
-                    data["PostSpawnAction"] = text
-                    item.setData(0, Qt.UserRole, data)
+                    data["PostSpawnActions"] = [text.replace('\n', '\r\n')] if text else []
+                    item.setData(self.NAME_COLUMN, Qt.UserRole, data)
 
     def _create_menu_actions(self):
         """Create menu bar actions"""
